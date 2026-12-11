@@ -1,0 +1,103 @@
+name: EvidenceVault Application Preview
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capture-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      APP_ENV: development
+      PYTHONPATH: ${{ github.workspace }}/backend
+      DATABASE_URL: sqlite:///${{ github.workspace }}/preview-data/vault.db
+      VAULT_PATH: ${{ github.workspace }}/preview-data
+      VAULT_KEYS_PATH: ${{ github.workspace }}/preview-data/keys
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r backend/requirements.txt
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+
+      - name: Initialize isolated vault
+        run: |
+          mkdir -p preview-data
+          python -m app.setup_keys
+
+      - name: Install Playwright
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Start EvidenceVault and capture preview
+        run: |
+          python -m uvicorn app.main:app \
+            --host 127.0.0.1 \
+            --port 8011 > backend.log 2>&1 &
+
+          npm --prefix frontend run dev -- \
+            --host 127.0.0.1 \
+            --port 5173 \
+            --strictPort > frontend.log 2>&1 &
+
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:5173/ > /dev/null && curl -fsS http://127.0.0.1:8011/docs > /dev/null; then
+              break
+            fi
+            sleep 2
+          done
+
+          curl -fsS http://127.0.0.1:5173/ > /dev/null
+          curl -fsS http://127.0.0.1:8011/docs > /dev/null
+
+          mkdir -p screenshots
+
+          python -m playwright screenshot \
+            --browser chromium \
+            --viewport-size "1920,1080" \
+            --wait-for-timeout 6000 \
+            http://127.0.0.1:5173/ \
+            screenshots/application-preview.png
+
+      - name: Upload application preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: EvidenceVault-Preview
+          path: screenshots/application-preview.png
+          retention-days: 7
+
+      - name: Upload diagnostic logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: EvidenceVault-Diagnostics
+          path: |
+            backend.log
+            frontend.log
+          if-no-files-found: ignore
