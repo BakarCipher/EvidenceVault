@@ -1,0 +1,65 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: evidencevault
+      POSTGRES_USER: vault
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env and set POSTGRES_PASSWORD}
+    volumes: [postgres:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U vault -d evidencevault]
+      interval: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    command: [redis-server, --appendonly, 'yes']
+    volumes: [redis:/data]
+  api:
+    build: ./backend
+    environment: &api-env
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: postgresql+psycopg://vault:${POSTGRES_PASSWORD}@db:5432/evidencevault
+      REDIS_URL: redis://redis:6379/0
+      VAULT_PATH: /data
+      VAULT_KEYS_PATH: /keys
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-1024}
+      VAULT_QUOTA_MB: ${VAULT_QUOTA_MB:-10240}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    volumes: [./data:/data, ./secrets:/keys]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/ready')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_started}
+  worker:
+    build: ./backend
+    command: [rq, worker, --url, redis://redis:6379/0]
+    environment: *api-env
+    volumes: [./data:/data, ./secrets:/keys:ro]
+    depends_on:
+      api: {condition: service_healthy}
+      redis: {condition: service_started}
+  scheduler:
+    build: ./backend
+    command: [python, -m, app.worker]
+    environment:
+      <<: *api-env
+      VERIFY_INTERVAL_SECONDS: ${VERIFY_INTERVAL_SECONDS:-86400}
+    volumes: [./data:/data, ./secrets:/keys:ro]
+    depends_on:
+      api: {condition: service_healthy}
+      redis: {condition: service_started}
+  web:
+    build: ./frontend
+    ports: ['127.0.0.1:8080:80']
+    depends_on: [api]
+volumes:
+  postgres:
+  redis:
