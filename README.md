@@ -23,6 +23,17 @@ The project combines a React investigation workspace with a FastAPI backend. Doc
 
 Uploaded documents, media, logs, captures, disk images, memory dumps, archives, and other binary artifacts are handled as opaque data. The application does not execute uploads or provide an evidence-content preview.
 
+## 🖥️ Application Preview
+
+![BakarCipher EvidenceVault Application Preview](./application-preview.png)
+
+**Preserve. Protect. Prove.**
+
+*Digital Evidence Management & Chain-of-Custody Platform.*
+
+---
+
+
 ## Technology stack
 
 The following technologies are declared in the source and dependency files; version ranges are not a claim that every compatible release has been tested.
